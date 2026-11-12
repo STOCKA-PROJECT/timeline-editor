@@ -94,10 +94,19 @@ describe('buildShowPackage', () => {
       { id: 'k1', trackId: 't-i-focos', pieceTypeActionId: 13, startMs: 0, durationMs: 1000, paramValues: {} }, // turn_on of RELAY_TYPE
       { id: 'k2', trackId: 't-i-focos', pieceTypeActionId: 41, startMs: 500, durationMs: 2000, paramValues: {} } // turn_on of TIMED_RELAY_TYPE
     ]
-    const { body, issues } = assembleShowPackage(input({ doc, catalog: lookups }))
+    const { body, issues, pieces } = assembleShowPackage(input({ doc, catalog: lookups }))
     expect(issues.filter(i => i.level === 'error')).toEqual([])
     expect(body.timeline.map(e => [e.t, e.target, e.action])).toEqual([[0, 'Focos', 'turn_on'], [500, 'Sembra', 'turn_on']])
     expect(body.timeline[1]!.params).toEqual({ time: 2 })
+    // The ports of the piece play different types: meta.pieces tells them apart by type.
+    expect(pieces).toMatchObject({ Focos: ['Focos · Relé'], Sembra: ['Focos · Llum'] })
+
+    // A port playing both types names both; ports of a single type keep the plain piece name.
+    focos.portTypes = { 2: [fx.RELAY_TYPE, fx.TIMED_RELAY_TYPE] }
+    expect(assembleShowPackage(input({ doc, catalog: lookups })).pieces).toMatchObject({ Focos: ['Focos · Relé'], Sembra: ['Focos · Relé / Llum'] })
+    focos.portTypes = { 2: fx.RELAY_TYPE }
+    expect(assembleShowPackage(input({ doc, catalog: lookups })).pieces).toMatchObject({ Focos: ['Focos'], Sembra: ['Focos'] })
+    focos.portTypes = { 2: fx.TIMED_RELAY_TYPE }
 
     // A role of another kind is refused like the backend does.
     focos.portTypes = { 2: fx.TIMED_RELAY_TYPE, 1: fx.SEGMENT_TYPE }

@@ -289,23 +289,42 @@ export function assembleShowPackage(input: BuildShowInput): { body: Omit<ShowPac
     assets: { audio: [...assets.audio] }
   }
   issues.push(...validateShowPackage({ ...body, meta: { name: '', timelineId: null, exportedAt: '', hash: '' } }, outputCatalog))
-  return { body, issues, assetRefs: [...assetRefs.values()], pieces: piecesByPort(plan.items, segmentOf, hardware) }
+  return { body, issues, assetRefs: [...assetRefs.values()], pieces: piecesByPort(plan.items, segmentOf, hardware,
+    (pieceId, typeId) => input.catalog.pieceById(pieceId)?.pieceTypes.find(t => t.id === typeId)?.name) }
 }
 
 /**
  * Which pieces each hardware port drives, for the player to show next to the port (`meta.pieces`).
- * Items without a known piece are skipped; a piece on a strip names the strip and its own segment.
+ * Items without a known piece are skipped; a piece on a strip names the strip and its own segment. A piece
+ * whose ports play different types is told apart on each one by the type the port plays («Ferrer · Llum»,
+ * «Ferrer · Moviment»; «A / B» when the port plays several); with a single port, or ports of one type,
+ * the piece name is enough (as the backend's `ShowPackageBuilder.piecesByPort`).
  */
 export function piecesByPort(items: ExecutionItem[], segmentOf: Map<string, Map<number, string>>,
-  hardware: Record<string, unknown>): Record<string, string[]> {
+  hardware: Record<string, unknown>, typeNameOf: (pieceId: number, typeId: number) => string | undefined = () => undefined): Record<string, string[]> {
   const byPort = new Map<string, Set<string>>()
+  const add = (port: string, label: string) => {
+    if (!byPort.has(port)) byPort.set(port, new Set())
+    byPort.get(port)!.add(label)
+  }
   for (const item of items) {
     if (item.pieceName === null) continue
-    const ports = [...item.ports.map(p => p.name), ...(segmentOf.get(item.itemId)?.values() ?? [])]
-    for (const port of ports) {
-      if (!(port in hardware)) continue
-      if (!byPort.has(port)) byPort.set(port, new Set())
-      byPort.get(port)!.add(item.pieceName)
+    // The item lists a port once per type it plays: gather the types of each port.
+    const rolesByPort = new Map<string, Set<string>>()
+    for (const port of item.ports) {
+      if (!(port.name in hardware)) continue
+      if (!rolesByPort.has(port.name)) rolesByPort.set(port.name, new Set())
+      const typeName = port.pieceTypeId === null ? undefined : typeNameOf(item.pieceId, port.pieceTypeId)
+      if (typeName) rolesByPort.get(port.name)!.add(typeName)
+    }
+    // The type only tells ports apart when the piece has several ports and they play different types.
+    const allRoles = new Set([...rolesByPort.values()].flatMap(roles => [...roles]))
+    const tellApart = rolesByPort.size > 1 && allRoles.size > 1
+    for (const [port, roles] of rolesByPort) {
+      add(port, tellApart && roles.size > 0 ? `${item.pieceName} · ${[...roles].join(' / ')}` : item.pieceName)
+    }
+    for (const segment of segmentOf.get(item.itemId)?.values() ?? []) {
+      if (segment in hardware) add(segment, item.pieceName)
     }
   }
   return Object.fromEntries([...byPort].map(([port, names]) => [port, [...names]]))
