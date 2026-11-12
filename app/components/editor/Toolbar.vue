@@ -41,6 +41,7 @@ const piStart = ref<{ url?: string, manual?: boolean, target?: string }>({})
 const sendManyOpen = ref(false)
 
 function openDevice(entry: DeviceEntry) {
+  pi.error = null
   const already = pi.connected && pi.entry?.id === entry.id
   piStart.value = entry.url && !already
     ? { url: entry.url, target: entry.key }
@@ -49,9 +50,20 @@ function openDevice(entry: DeviceEntry) {
 }
 
 function newDevice() {
+  pi.error = null // a failed choice in the menu is not this panel's error
   piStart.value = { manual: true }
   piOpen.value = true
 }
+
+/** Name of the chosen device (the one «Prova» and the port tests act on), or null while there is none. */
+const chosenName = computed(() => (pi.connected ? pi.entry?.name ?? pi.info?.device.name ?? 'dispositiu' : null))
+
+// The device used last is chosen again on opening the editor, once the organization's devices are known.
+watch(() => scene.orgSlug, async (slug) => {
+  if (!slug) return
+  await devices.loadRegistered(slug)
+  void pi.restore()
+}, { immediate: true })
 
 // «Prova a la Raspberry» (timeline) asks for the panel when there is no Pi or no PIN yet.
 watch(() => pi.panelRequests, () => {
@@ -282,11 +294,12 @@ const statusTone = computed(() => {
       <span class="max-w-72 truncate text-[12px] leading-4" :class="saveTone" :title="saveLabel">{{ saveLabel }}</span>
       <button class="btn btn-sm btn-primary" :disabled="scene.saving || !scene.dirty" @click="saveNow()">Desar</button>
       <div class="h-5 w-px bg-line-strong" />
-      <EditorToolbarMenu label="Dispositius" align="right" :width="400" title="Les Raspberry on pots enviar aquest show">
+      <EditorToolbarMenu
+        label="Dispositiu" align="right" :width="420"
+        :title="pi.connected ? `Dispositiu triat: «Prova» i les proves de ports van a ${chosenName}` : 'Tria la Raspberry on proves i envies aquest show'">
         <template #trigger>
           <span class="h-2 w-2 rounded-full" :class="pi.connected ? 'bg-ok' : 'bg-line-strong'" aria-hidden="true" />
-          Dispositius
-          <span v-if="devices.entries.length" class="text-ink-muted">{{ devices.entries.length }}</span>
+          <span class="max-w-[160px] truncate" :class="pi.connected ? '' : 'text-ink-muted'">{{ pi.connecting && !pi.connected ? 'Connectant…' : chosenName ?? 'Tria dispositiu' }}</span>
         </template>
         <template #default="{ close }">
           <EditorDevicesMenu :close="close" @open-device="openDevice" @new-device="newDevice" @send-many="sendManyOpen = true" />

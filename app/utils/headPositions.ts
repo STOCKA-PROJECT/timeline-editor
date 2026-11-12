@@ -71,6 +71,13 @@ export function commonPositionNames(ports: Array<Pick<PortResponseDto, 'config'>
   return positionNames(first).filter(name => rest.every(p => hasPosition(positionNames(p), name)))
 }
 
+/** The positions with `position` saved: it replaces the one of the same name (in place), else goes last. */
+export function upsertPosition(positions: readonly HeadPosition[], position: HeadPosition): HeadPosition[] {
+  const wanted = normalizePositionName(position.name)
+  const index = positions.findIndex(p => normalizePositionName(p.name) === wanted)
+  return index >= 0 ? positions.map((p, i) => (i === index ? position : p)) : [...positions, position]
+}
+
 function isBlank(value: unknown): boolean {
   return value === null || value === undefined || (typeof value === 'string' && value.trim() === '')
 }

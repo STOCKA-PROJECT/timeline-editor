@@ -9,6 +9,7 @@ import { layoutStrip } from '~/utils/stripLayout'
 import { getAudioContext, loadDecodedAudio } from '~/utils/audioCache'
 import { commonPositionNames, positionNames } from '~/utils/headPositions'
 import { parseRgb } from '~/utils/showCoerce'
+import { TESTABLE_KINDS } from '~/utils/pi/portTest'
 import { addTypePort, invalidBindings, kindLabel, moveTypePort, portPlays, portRoles, roleGroups, sharedRoles, typesWithoutPort, withoutPort, withoutRole, type RoleOption } from '~/utils/portRoles'
 
 const scene = useSceneStore()
@@ -485,6 +486,13 @@ function setTypePort(typeId: number, fromPortId: number, value: string) {
   scene.updateItem(item.value.id, moveTypePort(item.value, catalog.portById, typeId, fromPortId, portId))
 }
 
+/** Ports whose manual test is open under their row («Prova»). */
+const testOpen = reactive(new Set<number>())
+
+function toggleTest(portId: number) {
+  if (!testOpen.delete(portId)) testOpen.add(portId)
+}
+
 /** The type starts driving one more port (chosen in the "add" dropdown), or its first one. */
 function addTypePortChosen(typeId: number, value: string) {
   stopAddingPort(typeId)
@@ -786,12 +794,19 @@ watch(stripsOfItem, (strips) => {
           </p>
           <template v-else>
             <!-- One row per port the type drives; the first row doubles as the «Sense port» chooser -->
-            <div v-for="(p, index) in g.playing" :key="'role' + p.id" class="flex items-center gap-1">
+            <template v-for="(p, index) in g.playing" :key="'role' + p.id">
+            <div class="flex items-center gap-1">
               <select :id="index === 0 ? 'port-' + g.type.id : undefined" class="field min-w-0 flex-1" :value="p.id"
                 @change="setTypePort(g.type.id, p.id, ($event.target as HTMLSelectElement).value)">
                 <option value="">Sense port</option>
                 <option v-for="o in g.options" :key="o.port.id" :value="o.port.id">{{ portOptionLabel(o) }}</option>
               </select>
+              <button
+                v-if="TESTABLE_KINDS.includes(p.kind)"
+                class="btn !h-7 !px-2 !text-[11px] flex-shrink-0" :class="testOpen.has(p.id) ? 'btn-primary' : ''"
+                :aria-expanded="testOpen.has(p.id)"
+                :title="`Prova «${p.name}» al dispositiu triat: encén-lo, mou-lo o fes-lo sonar ara mateix`"
+                @click="toggleTest(p.id)">Prova</button>
               <!-- With several ports, each one can have its own track so its clips move it alone -->
               <button v-if="g.playing.length > 1 && !portTracks.has(p.id)" class="btn !h-7 !px-2 !text-[11px] flex-shrink-0"
                 :title="`Afegeix una pista que només mou «${p.name}»`" @click="addPortTrack(p)">Pista</button>
@@ -799,6 +814,9 @@ watch(stripsOfItem, (strips) => {
               <button v-if="g.playing.length > 1" class="btn btn-danger !h-7 !w-7 !px-0 !text-[12px] flex-shrink-0"
                 :title="`«${p.name}» deixa de fer de «${g.type.name}»`" @click="removeRole(p.id, g.type.id)">×</button>
             </div>
+            <!-- The port itself, by hand, on the device chosen in the toolbar -->
+            <EditorPortTestControls v-if="testOpen.has(p.id) && catalog.portById(p.id)" :port="catalog.portById(p.id)!" />
+            </template>
             <!-- No port yet, or adding one more: a chooser with nothing selected -->
             <select v-if="g.playing.length === 0 || addingPortFor.includes(g.type.id)" :id="g.playing.length === 0 ? 'port-' + g.type.id : undefined"
               class="field" value=""

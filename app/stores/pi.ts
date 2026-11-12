@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import type { ShowAssetRef, ShowPackage } from '~/types/show'
+import type { DeviceEntry } from '~/utils/pi/deviceRegistry'
 import { DEFAULT_PI_URLS, normalizePiUrl, PiApiError, PiClient, type PiInfo, type PiStatus, type UploadProgress } from '~/utils/pi/piClient'
 import { rehearseOnPi, type RehearsalRange, type RehearseResult } from '~/utils/pi/rehearse'
 import { sendShowToPi, type SendPhase, type SendShowResult } from '~/utils/pi/sendShow'
@@ -32,8 +33,8 @@ function message(error: unknown, fallback: string): string {
 }
 
 /**
- * The belén Raspberry Pi the editor is connected to (one at a time; `useDevicesStore` lists all of
- * them): where it is on the local network, its PIN for commands, its live status, its log, and sending
+ * The belén Raspberry Pi the editor works with: the device chosen in the toolbar (one at a time;
+ * `useDevicesStore` lists all of them): where it is on the local network, its PIN for commands, its live status, its log, and sending
  * the open show to it. Works without Internet: only the laptop and the Pi on the same network. When
  * the Pi is a device saved in Stocka (`entry`) its saved PIN is used, and a PIN the Pi accepts or the
  * address of a device that had none are saved back.
@@ -165,6 +166,40 @@ export const usePiStore = defineStore('pi', () => {
     return false
   }
 
+  /**
+   * Makes a saved device the one the editor works with («Prova», port tests, sending the show). The
+   * current one is only left once the new one answers, and a rehearsal running on it ends first (it goes
+   * back to its own show). False, with `error` set, when the device has no address or does not answer.
+   */
+  async function select(target: DeviceEntry): Promise<boolean> {
+    if (connected.value && entryId.value === target.id) return true
+    error.value = null
+    if (!target.url) {
+      error.value = `«${target.name}» no té adreça: obre’l per posar-la-hi.`
+      return false
+    }
+    connecting.value = true
+    try {
+      await newClient(target.url).info()
+    } catch {
+      error.value = `«${target.name}» no respon.`
+      connecting.value = false
+      return false
+    }
+    if (rehearsal.value) await endRehearsal()
+    return await connect(target.url)
+  }
+
+  /** On opening the editor: goes back to the device used last, when it is one of the organization's and answers. Never complains. */
+  async function restore(): Promise<boolean> {
+    if (connected.value || connecting.value) return connected.value
+    const last = devices.entries.find(e => e.url === url.value)
+    if (!last) return false
+    const ok = await select(last)
+    error.value = null
+    return ok
+  }
+
   /** Checks the PIN on the Pi and keeps it for this browser session. */
   async function setPin(value: string): Promise<boolean> {
     error.value = null
@@ -272,6 +307,20 @@ export const usePiStore = defineStore('pi', () => {
     }
   }
 
+  /**
+   * Runs a request on the chosen device for callers that handle the outcome themselves (port tests):
+   * throws `not_connected` without a device and notes a PIN the Pi no longer accepts.
+   */
+  async function call<T>(run: (c: PiClient) => Promise<T>): Promise<T> {
+    if (!client) throw new PiApiError(0, 'not_connected', 'Tria primer un dispositiu.')
+    try {
+      return await run(client)
+    } catch (e) {
+      if (e instanceof PiApiError && (e.code === 'pin_invalid' || e.code === 'pin_required')) pinVerified.value = false
+      throw e
+    }
+  }
+
   const play = () => command('play', c => c.play())
   const stop = () => command('stop', c => c.stop())
   const panic = () => command('panic', c => c.panic())
@@ -356,6 +405,8 @@ export const usePiStore = defineStore('pi', () => {
     sendError,
     sending,
     connect,
+    select,
+    restore,
     autoConnect,
     disconnect,
     setPin,
@@ -374,6 +425,7 @@ export const usePiStore = defineStore('pi', () => {
     resetSend,
     rehearse,
     endRehearsal,
+    call,
     requestPanel
   }
 })

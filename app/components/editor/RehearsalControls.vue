@@ -1,16 +1,14 @@
 <script setup lang="ts">
 import type { ShowIssue } from '~/types/show'
-import type { DeviceEntry } from '~/utils/pi/deviceRegistry'
 import { PiApiError } from '~/utils/pi/piClient'
 import { rehearsalPlayheadMs, skippedMotorText, type RehearsalRange } from '~/utils/pi/rehearse'
 
-// «Prova»: the chosen device plays the range Inici → Fi (looping with «Repeteix») of the show exactly
-// as it is in the editor now, starting with everything as it would be at Inici. While it plays, the
-// playhead follows it. Pressing again (or Ctrl+Enter) sends the latest edits. There may be several
-// belén players: the one rehearsing is the connected one, and the ▾ next to its name picks another.
+// «Prova»: the device chosen in the toolbar («Dispositius», top right) plays the range Inici → Fi
+// (looping with «Repeteix») of the show exactly as it is in the editor now, starting with everything
+// as it would be at Inici. While it plays, the playhead follows it. Pressing again (or Ctrl+Enter)
+// sends the latest edits.
 
 const pi = usePiStore()
-const devices = useDevicesStore()
 const playback = usePlaybackStore()
 const scene = useSceneStore()
 const { buildPackage, fetchAsset } = useShowPackageBuilder()
@@ -37,53 +35,7 @@ const label = computed(() => {
   return rehearsal.value ? 'Torna a provar' : 'Prova'
 })
 
-/** Saved devices with an address (one without has nowhere to rehearse on). */
-const choices = computed(() => devices.entries.filter(e => e.url))
 const targetName = computed(() => (pi.connected ? pi.info?.device.name ?? 'dispositiu' : null))
-
-function isTarget(e: DeviceEntry): boolean {
-  return pi.connected && pi.entry?.id === e.id
-}
-
-function onMenuOpen() {
-  void devices.loadRegistered(scene.orgSlug)
-  void devices.probeAll()
-}
-
-/** Whether a device answers now, waiting for the probe the menu started if it is still running. */
-async function answers(e: DeviceEntry): Promise<boolean> {
-  const current = () => devices.entries.find(d => d.key === e.key)?.reachable ?? null
-  if (current() === null) {
-    await devices.probeAll()
-    while (devices.probing) await new Promise(resolve => setTimeout(resolve, 100))
-  }
-  return current() === true
-}
-
-/** Another device: the rehearsal on the current one ends (it goes back to its show) and it starts on the new one. */
-async function chooseDevice(e: DeviceEntry, close: () => void) {
-  close()
-  if (!isTarget(e)) {
-    error.value = null
-    issues.value = []
-    // Only leave the current one once the new one is known to answer (the menu probed them on opening).
-    if (!(await answers(e))) {
-      error.value = `«${e.name}» no respon.`
-      return
-    }
-    if (pi.rehearsal) await pi.endRehearsal()
-    if (!(await pi.connect(e.url!))) {
-      error.value = `No s’ha pogut connectar amb «${e.name}».`
-      return
-    }
-  }
-  await rehearse()
-}
-
-function otherDevice(close: () => void) {
-  close()
-  pi.requestPanel()
-}
 
 const summary = computed(() => {
   const r = rehearsal.value
@@ -103,7 +55,7 @@ async function rehearse() {
   if (busy.value) return
   error.value = null
   issues.value = []
-  // Without a Pi or its PIN the «Dispositiu» panel opens: that is the message.
+  // Without a chosen device or its PIN the «Dispositiu» panel opens: that is the message.
   if ((!pi.connected && !(await pi.autoConnect())) || !pi.pin || !pi.pinVerified) {
     pi.requestPanel()
     return
@@ -190,41 +142,6 @@ onBeforeUnmount(() => {
       </svg>
       {{ label }}
     </button>
-    <EditorToolbarMenu label="Dispositiu de l'assaig" :width="300" title="On es prova: tria el dispositiu" @open="onMenuOpen">
-      <template #trigger>
-        <span class="max-w-[140px] truncate text-[12px]" :class="targetName ? 'text-ink' : 'text-ink-muted'">{{ targetName ?? 'Tria dispositiu' }}</span>
-      </template>
-      <template #default="{ close }">
-        <div class="menu-heading flex items-center gap-2">
-          <span class="label">Prova a</span>
-          <span v-if="devices.probing" class="text-[12px] leading-4 text-ink-muted">comprovant…</span>
-        </div>
-        <p v-if="!choices.length" class="px-3 py-2 text-[13px] leading-[18px] text-ink-soft">
-          Encara no t’has connectat a cap dispositiu des d’aquest ordinador.
-        </p>
-        <button
-          v-for="e in choices" :key="e.key"
-          type="button" role="menuitem" class="menu-item"
-          :disabled="busy"
-          @click="chooseDevice(e, close)">
-          <span class="mt-[5px] h-2 w-2 flex-shrink-0 rounded-full" :class="isTarget(e) || e.reachable ? 'bg-ok' : 'bg-line-strong'" aria-hidden="true" />
-          <span class="min-w-0 flex-1">
-            <span class="flex items-center gap-2">
-              <span class="truncate font-medium">{{ e.name }}</span>
-              <span v-if="isTarget(e)" class="badge badge-brand ml-auto flex-shrink-0">{{ rehearsal ? 'assajant' : 'triat' }}</span>
-            </span>
-            <span class="menu-hint truncate">{{ e.url!.replace(/^https?:\/\//, '') }} · {{ isTarget(e) ? 'connectat' : e.reachable === null ? 'comprovant…' : e.reachable ? 'a l’abast' : 'no respon' }}</span>
-          </span>
-        </button>
-        <div class="menu-sep" role="separator" />
-        <button type="button" role="menuitem" class="menu-item" @click="otherDevice(close)">
-          <span>
-            Connecta un altre dispositiu…
-            <span class="menu-hint">Per adreça: belen.local, 10.42.0.1…</span>
-          </span>
-        </button>
-      </template>
-    </EditorToolbarMenu>
     <button
       v-if="rehearsal"
       type="button"

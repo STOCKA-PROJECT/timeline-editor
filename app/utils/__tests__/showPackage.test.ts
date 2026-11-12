@@ -6,7 +6,7 @@ import * as fx from './fixtures/belen2026'
 import type { PieceListItemDto, PieceTypeActionResponseDto, PortResponseDto } from '~/types/api'
 import type { SceneClip, SceneDocument, SceneTrack } from '~/types/editor'
 import type { CatalogLookups } from '~/utils/exportBundle'
-import { commonPositionNames, findPosition, positionNames, positionsOf, resolvePosition } from '~/utils/headPositions'
+import { commonPositionNames, findPosition, positionNames, positionsOf, resolvePosition, upsertPosition } from '~/utils/headPositions'
 
 const expected = sample as ShowPackage
 
@@ -736,5 +736,13 @@ describe('head positions (set with position)', () => {
     expect(positionsOf({ config: { positions: [{ name: '' }, 'x', { name: 'A', pan: 1 }] } })).toEqual([{ name: 'A', pan: 1 }])
     expect(resolvePosition({ position: 'P', intensity: '', tilt: 5, time: 2 }, { name: 'P', pan: 1, intensity: 80 }))
       .toEqual({ pan: 1, intensity: 80, tilt: 5, time: 2 })
+  })
+
+  it('upsertPosition appends a new name and replaces the same name in place, without touching the list', () => {
+    const saved = [{ name: 'Portal', pan: 1 }, { name: 'Estrella', pan: 2 }]
+    expect(upsertPosition([], { name: 'Portal', pan: 9 })).toEqual([{ name: 'Portal', pan: 9 }])
+    expect(upsertPosition(saved, { name: 'Pastors', tilt: 3 })).toEqual([...saved, { name: 'Pastors', tilt: 3 }])
+    expect(upsertPosition(saved, { name: ' portal ', tilt: 3 })).toEqual([{ name: ' portal ', tilt: 3 }, { name: 'Estrella', pan: 2 }])
+    expect(saved).toEqual([{ name: 'Portal', pan: 1 }, { name: 'Estrella', pan: 2 }])
   })
 })

@@ -11,6 +11,7 @@ import type {
   SearchStatusDto
 } from '~/types/api'
 import { isOutputKind, type OutputKind } from '~/types/catalog'
+import { positionsOf, upsertPosition, type HeadPosition } from '~/utils/headPositions'
 import { OfflineUnavailableError, isNetworkFailure } from '~/utils/offline/cachedRequest'
 import { PIECES_PAGE_SIZE, toServerParams, usesHardware, type PieceQuery } from '~/utils/pieceFilters'
 import { compatiblePorts } from '~/utils/portRoles'
@@ -180,6 +181,25 @@ export const useCatalogStore = defineStore('catalog', () => {
       ports.value = []
       portsLoaded.value = false
     }
+  }
+
+  /**
+   * Saves a named position on a `moving_head` port of Stocka (replacing one of the same name), so every
+   * clip, editor and device sees it. Needs Internet and a role that manages ports; throws otherwise.
+   *
+   * @returns whether it replaced an existing position
+   */
+  async function savePortPosition(portId: number, position: HeadPosition): Promise<boolean> {
+    const port = portById(portId)
+    if (!port || !orgSlug.value) throw new Error('Port desconegut.')
+    const existing = positionsOf(port)
+    const positions = upsertPosition(existing, position)
+    const updated = await useApi()<PortResponseDto>(`/organizations/${orgSlug.value}/ports/${portId}`, {
+      method: 'PATCH',
+      body: { config: { ...port.config, positions } }
+    })
+    ports.value = ports.value.map(p => (p.id === portId ? updated : p))
+    return positions.length === existing.length
   }
 
   function portById(id: number): PortResponseDto | undefined {
@@ -363,6 +383,7 @@ export const useCatalogStore = defineStore('catalog', () => {
     loading,
     actionsByType,
     ports,
+    savePortPosition,
     portsLoaded,
     pieceTypes,
     locations,

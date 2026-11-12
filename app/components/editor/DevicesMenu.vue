@@ -3,7 +3,8 @@ import { showSync, type DeviceEntry, type ShowSync } from '~/utils/pi/deviceRegi
 
 // Content of the «Dispositius» dropdown: the belén players saved in the organization (with their
 // address and PIN, also on phones), whether each is reachable now and whether it already plays this
-// show as it is. Opening one connects the panel to it; «Envia a diversos» sends the show to several.
+// show as it is. Clicking one chooses it: «Prova» and the port tests of the pieces act on the chosen
+// device. «Obre» shows its panel (status, PIN, sending the show); «Envia a diversos» sends to several.
 
 const props = defineProps<{ close: () => void }>()
 const emit = defineEmits<{ openDevice: [entry: DeviceEntry], newDevice: [], sendMany: [] }>()
@@ -64,7 +65,22 @@ function dotClass(e: DeviceEntry): string {
   return 'bg-line-strong'
 }
 
-function choose(e: DeviceEntry) {
+const choosing = ref<string | null>(null)
+const chooseError = ref<string | null>(null)
+
+/** Chooses the device; one without an address opens its panel to get it. The menu closes once it answers. */
+async function choose(e: DeviceEntry) {
+  if (choosing.value) return
+  if (!e.url) return open(e)
+  chooseError.value = null
+  choosing.value = e.key
+  const ok = await pi.select(e)
+  choosing.value = null
+  if (ok) props.close()
+  else chooseError.value = pi.error ?? `No s’ha pogut connectar amb «${e.name}».`
+}
+
+function open(e: DeviceEntry) {
   props.close()
   emit('openDevice', e)
 }
@@ -86,20 +102,33 @@ function choose(e: DeviceEntry) {
       Raspberry del pessebre i desa-la des del panell.
     </p>
 
-    <button
-      v-for="e in devices.entries" :key="e.key"
-      type="button" role="menuitem" class="menu-item"
-      :title="e.url ? `Obre ${e.name}` : 'Obre el panell per connectar-t’hi i desar-ne l’adreça'"
-      @click="choose(e)">
-      <span class="mt-[5px] h-2 w-2 flex-shrink-0 rounded-full" :class="dotClass(e)" aria-hidden="true" />
-      <span class="min-w-0 flex-1">
-        <span class="flex items-center gap-2">
-          <span class="truncate font-medium">{{ e.name }}</span>
-          <span v-if="syncOf(e)" class="badge ml-auto flex-shrink-0" :class="syncOf(e)!.badge" :title="syncOf(e)!.title">{{ syncOf(e)!.label }}</span>
+    <div v-for="e in devices.entries" :key="e.key" class="flex items-stretch">
+      <button
+        type="button" role="menuitem" class="menu-item min-w-0 flex-1"
+        :aria-current="connectedNow(e) ? 'true' : undefined"
+        :disabled="choosing !== null"
+        :title="e.url ? `Tria ${e.name}: «Prova» i les proves de ports hi aniran` : 'Obre el panell per connectar-t’hi i desar-ne l’adreça'"
+        @click="choose(e)">
+        <span class="mt-[5px] h-2 w-2 flex-shrink-0 rounded-full" :class="dotClass(e)" aria-hidden="true" />
+        <span class="min-w-0 flex-1">
+          <span class="flex items-center gap-2">
+            <span class="truncate font-medium">{{ e.name }}</span>
+            <span v-if="choosing === e.key" class="ml-auto flex-shrink-0 text-[12px] leading-4 text-ink-muted">connectant…</span>
+            <template v-else>
+              <span v-if="connectedNow(e)" class="badge badge-ok ml-auto flex-shrink-0">Triat</span>
+              <span v-if="syncOf(e)" class="badge flex-shrink-0" :class="[syncOf(e)!.badge, connectedNow(e) ? '' : 'ml-auto']" :title="syncOf(e)!.title">{{ syncOf(e)!.label }}</span>
+            </template>
+          </span>
+          <span class="menu-hint truncate" :title="detail(e)">{{ detail(e) }}</span>
         </span>
-        <span class="menu-hint truncate" :title="detail(e)">{{ detail(e) }}</span>
-      </span>
-    </button>
+      </button>
+      <button
+        type="button" role="menuitem" class="menu-item !w-auto flex-shrink-0 items-center !px-2.5 text-[12px] text-accent"
+        :title="`Obre el panell de ${e.name}: estat, PIN, enviar el show`"
+        :aria-label="`Obre el panell de ${e.name}`"
+        @click="open(e)">Obre</button>
+    </div>
+    <p v-if="chooseError" class="px-3 py-1.5 text-[12px] leading-4 text-danger" role="alert">{{ chooseError }}</p>
 
     <div class="menu-sep" role="separator" />
     <button

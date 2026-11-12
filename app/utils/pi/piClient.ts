@@ -133,7 +133,15 @@ export interface PiStatus {
   schedule?: PiSchedule | null
   /** While a rehearsal lasts (`showHash` stays the active show; `cycleMs` counts from the show's 0). */
   rehearsal?: PiRehearsal | null
+  /** Manual test orders in force (absent on older players). */
+  test?: PiTestStatus
   [extra: string]: unknown
+}
+
+/** Test mode of the player (`status.test`): manual orders on single ports that expire on their own. */
+export interface PiTestStatus {
+  active: boolean
+  targets: Record<string, { kind: string, params: Record<string, unknown>, expiresInS: number }>
 }
 
 export interface PiBundles {
@@ -321,6 +329,19 @@ export class PiClient {
   clearAlerts(): Promise<{ cleared: number }> { return this.request('DELETE', '/api/alerts', { pin: true }) }
   unlockMotor(motor: string): Promise<{ motor: string, unlocked: boolean }> {
     return this.request('POST', `/api/motors/${encodeURIComponent(motor)}/unlock`, { json: {}, pin: true })
+  }
+
+  /**
+   * A manual test order on one port while nothing plays. It expires on its own (a minute; half a
+   * second for a motor); repeating the same params only extends it on the Pi.
+   */
+  testSet(target: string, params: Record<string, unknown>): Promise<PiTestStatus> {
+    return this.request('POST', '/api/test/set', { json: { target, params }, pin: true })
+  }
+
+  /** Leaves one port (or every port) safe; the Pi leaves test mode when none is left. */
+  testRelease(target?: string): Promise<PiTestStatus> {
+    return this.request('POST', '/api/test/release', { json: target ? { target } : {}, pin: true })
   }
 
   /**
