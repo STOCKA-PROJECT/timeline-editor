@@ -4,6 +4,7 @@ import type { SceneClip, SceneLayer, SceneTrack } from '~/types/editor'
 import { assignLanes, constrainMove, constrainResize, constrainResizeStart } from '~/utils/clipBounds'
 import { formatTimeInput, timelineViewMs } from '~/utils/playRange'
 import { rulerTicks } from '~/utils/rulerTicks'
+import { crossingNotice, rippleResize } from '~/utils/shiftClips'
 import { DEFAULT_CLIP_MS } from '~/stores/scene'
 
 const scene = useSceneStore()
@@ -204,6 +205,9 @@ const SNAP_PX = 8
  * playhead (Alt disables the snap) and the start is rounded to the grid. An audio clip behaves
  * like in any editor: trimming its left edge moves the in-point of the file (the sound stays in
  * place), it cannot start before the file does, and its right edge stops at the end of the file.
+ * With Shift, the right edge takes along everything that starts at or after the old end of the clip,
+ * in every track (making an action longer without moving by hand all that come after it). The whole
+ * drag is one undo step.
  */
 function startClipDrag(clip: SceneClip, e: PointerEvent, mode: 'move' | 'resize' | 'resize-start') {
   e.preventDefault()
@@ -219,6 +223,11 @@ function startClipDrag(clip: SceneClip, e: PointerEvent, mode: 'move' | 'resize'
   // Earliest the left edge may go: the in-point cannot become negative.
   const minStartMs = audio?.startEditable ? Math.max(0, orig.startMs - fileStartSec * 1000) : undefined
   const origParams = { ...clip.paramValues }
+  // Every clip as the drag found it: pushing is always computed from here, never accumulated.
+  const base = scene.clips
+  let pushed = false
+  let crossing = 0
+  scene.beginGesture()
 
   function onMove(ev: PointerEvent) {
     const deltaMs = (ev.clientX - startX) / pxPerMs.value
@@ -229,7 +238,18 @@ function startClipDrag(clip: SceneClip, e: PointerEvent, mode: 'move' | 'resize'
     }
     if (mode === 'move') {
       scene.updateClip(clip.id, { startMs: constrainMove(orig, others, orig.startMs + deltaMs, opts) })
+    } else if (mode === 'resize' && ev.shiftKey) {
+      // The clips behind come along, so only the playhead is worth snapping to.
+      const wanted = constrainResize(orig, [], orig.durationMs + deltaMs, { ...opts, snapTargets: [playback.currentMs], maxMs })
+      const ripple = rippleResize(base, clip.id, wanted)
+      pushed = true
+      crossing = ripple.crossingIds.length
+      scene.replaceClips(ripple.clips)
     } else if (mode === 'resize') {
+      // Shift released half-way: what had been pushed goes back to where it was.
+      if (pushed) scene.replaceClips(base)
+      pushed = false
+      crossing = 0
       scene.updateClip(clip.id, { durationMs: constrainResize(orig, others, orig.durationMs + deltaMs, { ...opts, maxMs }) })
     } else {
       const newStart = constrainResizeStart(orig, others, orig.startMs + deltaMs, { ...opts, minStartMs })
@@ -244,9 +264,13 @@ function startClipDrag(clip: SceneClip, e: PointerEvent, mode: 'move' | 'resize'
   function onUp() {
     window.removeEventListener('pointermove', onMove)
     window.removeEventListener('pointerup', onUp)
+    window.removeEventListener('pointercancel', onUp)
+    scene.endGesture()
+    if (pushed && crossing > 0) scene.notify(crossingNotice(crossing))
   }
   window.addEventListener('pointermove', onMove)
   window.addEventListener('pointerup', onUp)
+  window.addEventListener('pointercancel', onUp)
 }
 
 // ---- scrub the playhead by clicking/dragging the ruler ----
@@ -428,7 +452,7 @@ function selectTrackItem(track: SceneTrack) {
                   @pointerdown="startClipDrag(clip, $event, 'resize-start')" />
                 <span
                   class="clip-handle absolute right-0 top-0 h-full w-1.5 cursor-ew-resize"
-                  title="Retalla el final"
+                  title="Retalla el final · amb Maj, empeny tot el que ve darrere"
                   @pointerdown="startClipDrag(clip, $event, 'resize')" />
               </div>
             </div>

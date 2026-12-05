@@ -29,6 +29,7 @@ import {
 } from '~/utils/offline/sceneSync'
 import type { MergeResult, MergeSide } from '~/utils/sceneMerge'
 import { cleanSchedule } from '~/utils/schedule'
+import { planShift, type ShiftResult } from '~/utils/shiftClips'
 import { orderItems } from '~/utils/stripLayout'
 
 /** Delay before an edit is also written to the laptop's copy (the server save waits longer). */
@@ -90,6 +91,8 @@ export const useSceneStore = defineStore('scene', () => {
   let restoring = false
   // Coalesces the many mutations of a single user action into one history step.
   let captureScheduled = false
+  // Open gestures (a drag): their many edits become one history step when the last one ends.
+  let gestures = 0
 
   // ----- px <-> cm conversion (fixed relationship; the UI works in cm) -----
   /** Converts centimetres to board pixels (rounded). */
@@ -163,12 +166,27 @@ export const useSceneStore = defineStore('scene', () => {
 
   /** Schedules a single history capture after the current synchronous mutation(s) settle. */
   function scheduleCapture() {
-    if (restoring || captureScheduled) return
+    if (restoring || captureScheduled || gestures > 0) return
     captureScheduled = true
     queueMicrotask(() => {
       captureScheduled = false
       captureHistory()
     })
+  }
+
+  /**
+   * Starts a gesture made of many edits (dragging a clip): they are saved as they happen but undo
+   * takes them back as one step. Every call needs its {@link endGesture}.
+   */
+  function beginGesture() {
+    gestures++
+  }
+
+  /** Ends a gesture: what it changed becomes one history step. */
+  function endGesture() {
+    if (gestures === 0) return
+    gestures--
+    if (gestures === 0 && !restoring) captureHistory()
   }
 
   /** Resets history to a single baseline step = the current document (used after load/reset). */
@@ -391,6 +409,11 @@ export const useSceneStore = defineStore('scene', () => {
     notice.value = null
   }
 
+  /** Shows a one-line information under the toolbar until the user dismisses it. */
+  function notify(text: string) {
+    notice.value = text
+  }
+
   // ----- board -----
   function setBoard(partial: Partial<BoardConfig>) {
     board.value = { ...board.value, ...partial }
@@ -600,6 +623,24 @@ export const useSceneStore = defineStore('scene', () => {
     touch()
   }
 
+  /** Replaces every clip at once (an edit that moves many of them, as one step). */
+  function replaceClips(next: SceneClip[]) {
+    clips.value = next
+    touch()
+  }
+
+  /**
+   * Adds time at `fromMs` (or removes the stretch right before it when `deltaMs` is negative): every
+   * clip starting at or after that point moves by `deltaMs`, in the tracks given or in all of them.
+   * Nothing changes when removing is refused (see {@link planShift}); the result says why, or which
+   * clips moved and which ones stay across the point.
+   */
+  function shiftClips(fromMs: number, deltaMs: number, trackIds?: readonly string[] | null): ShiftResult<SceneClip> {
+    const result = planShift(clips.value, fromMs, deltaMs, trackIds)
+    if (result.ok && result.movedIds.length) replaceClips(result.clips)
+    return result
+  }
+
   /**
    * Replaces the whole document with an imported one. Goes through {@link touch} so the
    * import is undoable and gets persisted by the autosave like any other edit.
@@ -649,11 +690,14 @@ export const useSceneStore = defineStore('scene', () => {
     notice,
     resolveMerge,
     dismissNotice,
+    notify,
     persistLocalNow,
     canUndo,
     canRedo,
     undo,
     redo,
+    beginGesture,
+    endGesture,
     cmToPx,
     pxToCm,
     layersByZ,
@@ -685,6 +729,8 @@ export const useSceneStore = defineStore('scene', () => {
     addClip,
     updateClip,
     removeClip,
+    replaceClips,
+    shiftClips,
     reset
   }
 })

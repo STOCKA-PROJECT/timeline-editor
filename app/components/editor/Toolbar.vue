@@ -74,6 +74,9 @@ watch(() => pi.panelRequests, () => {
 // ----- button schedule -----
 const scheduleOpen = ref(false)
 
+// ----- adding or removing time in the middle of the show -----
+const insertTimeOpen = ref(false)
+
 // ----- export / import -----
 // "Exportar show" builds the stocka-show package the Raspberry Pi executes (ports → hardware,
 // clips → events with coerced parameters); it is refused while there are errors. "Exportar paquet"
@@ -266,6 +269,13 @@ const statusTone = computed(() => {
             <span class="menu-hint truncate" :title="scheduleSummary(scene.schedule)">{{ scheduleSummary(scene.schedule) }}</span>
           </span>
         </button>
+        <div class="menu-sep" role="separator" />
+        <button type="button" role="menuitem" class="menu-item" :disabled="!scene.clips.length" @click="close(); insertTimeOpen = true">
+          <span>
+            Afegeix o treu temps al cursor…
+            <span class="menu-hint">Mou alhora tots els clips que venen darrere d’un punt</span>
+          </span>
+        </button>
       </template>
     </EditorToolbarMenu>
 
@@ -325,6 +335,7 @@ const statusTone = computed(() => {
     <EditorBundleExportDialog v-if="bundleOpen" @close="bundleOpen = false" />
     <EditorPiPanel v-if="piOpen" :connect-to="piStart.url" :manual="piStart.manual" :target="piStart.target" @close="piOpen = false" />
     <EditorScheduleDialog v-if="scheduleOpen" @close="scheduleOpen = false" />
+    <EditorInsertTimeDialog v-if="insertTimeOpen" @close="insertTimeOpen = false" />
     <EditorSendToDevicesDialog v-if="sendManyOpen" @close="sendManyOpen = false" />
     <EditorSyncConflictDialog v-if="scene.pendingMerge" />
   </header>
