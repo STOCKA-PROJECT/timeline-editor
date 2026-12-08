@@ -164,6 +164,16 @@ describe('validateShowPackage · contract v3 (expanders, moving heads, motors, s
     expect(codes(full(p => { p.hardware.Audio!.pin = 5 }))).toContain('E_CONFIG_INVALID')
   })
 
+  it('relays: defaultOn (on at rest) is a boolean of native and expander relays only', () => {
+    expect(codes(full(p => { p.hardware.Sembra!.defaultOn = true; p.hardware.Estable!.defaultOn = true }), 'error')).toEqual([])
+    expect(codes(full(p => { p.hardware.Sembra!.defaultOn = false }), 'error')).toEqual([])
+    expect(codes(full(p => { p.hardware.Sembra!.defaultOn = 'true' }))).toContain('E_CONFIG_INVALID')
+    expect(codes(full(p => { p.hardware.Sembra!.defaultOn = 1 }))).toContain('E_CONFIG_INVALID')
+    const { hardware, issues } = buildHardware([{ ...ports[0]!, config: { defaultOn: true } }])
+    expect(issues).toEqual([])
+    expect(hardware.Focos).toEqual({ kind: 'relay', pin: 27, defaultOn: true })
+  })
+
   it('expanders: existing reference, unique channel, unique I2C address per bus, GPIO 2/3 reserved', () => {
     expect(codes(full(p => { p.hardware.Estable!.expander = 'exp9' }))).toContain('E_EXPANDER_MISSING')
     expect(codes(full(p => { p.hardware.Estable!.expander = 'Sembra' }))).toContain('E_EXPANDER_MISSING')

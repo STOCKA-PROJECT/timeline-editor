@@ -12,7 +12,8 @@
       "config": {
         "expander": { "type": "string", "ref": "gpio_expander", "notes": "Nom d'un port gpio_expander; amb expander cal channel i no hi pot haver pin." },
         "channel": { "type": "int", "min": 0, "max": 15 },
-        "activeLow": { "type": "bool", "default": false, "notes": "Placa de relés activa a nivell baix: nivell alt = apagat." }
+        "activeLow": { "type": "bool", "default": false, "notes": "Placa de relés activa a nivell baix: nivell alt = apagat." },
+        "defaultOn": { "type": "bool", "default": false, "notes": "Encès en repòs: el relé s'encén quan arrenca el player i hi torna en acabar o aturar el show, en sortir del mode prova i en l'estat segur; només l'apaguen un clip turn_off o el tall del port, que es conserva en reiniciar." }
       },
       "actions": {
         "turn_on": {
@@ -424,7 +425,7 @@
     }
   },
   "excludedMethods": {
-    "RelayController": ["stop", "is_process_running", "wait_for_process_completion", "get_relay_state"],
+    "RelayController": ["stop", "is_process_running", "wait_for_process_completion", "get_relay_state", "rest"],
     "LedsController": ["add_segment", "setPixel", "show", "getBrightness", "getLength", "getStripNames", "getSegmentNames", "getAllNames", "getSegmentInfo", "getStripInfo", "fade", "stop_fade", "is_fading", "getCurrentColor", "stop_animation", "is_animating", "stars", "fire", "window_light", "candle", "sunrise", "sunset", "moonlight", "clouds", "shooting_star", "aurora", "snow"],
     "MotorController": ["is_process_running", "status", "unlock", "close", "alerts"],
     "AudioController": ["is_playing", "get_active_players", "wait_for_completion"],
