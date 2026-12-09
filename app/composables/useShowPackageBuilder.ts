@@ -15,10 +15,14 @@ export function useShowPackageBuilder() {
   const cached = useCachedApi()
   const { ensureAudioLoaded } = useAudioClips()
 
-  /** Actions and details of every piece on the board: the package needs them to resolve the clips. */
+  /**
+   * Actions and details of every piece on the board: the package needs them to resolve the clips.
+   * The actions are read again from Stocka when there is a connection, so a rehearsal or a send
+   * carries the static values of the actions as they are now.
+   */
   async function ensureCatalogLoaded(): Promise<void> {
     const pieceIds = [...new Set(scene.items.map(i => i.pieceId))]
-    await Promise.all(pieceIds.map(id => catalog.ensureActionsForPiece(catalog.pieceById(id))))
+    await catalog.refreshActionsForPieces(pieceIds.map(id => catalog.pieceById(id)))
     await Promise.all(pieceIds.map(id => catalog.ensurePieceDetail(id)))
   }
 

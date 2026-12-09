@@ -15,6 +15,7 @@ import { positionsOf, upsertPosition, type HeadPosition } from '~/utils/headPosi
 import { OfflineUnavailableError, isNetworkFailure } from '~/utils/offline/cachedRequest'
 import { PIECES_PAGE_SIZE, toServerParams, usesHardware, type PieceQuery } from '~/utils/pieceFilters'
 import { compatiblePorts } from '~/utils/portRoles'
+import { refreshActionLists } from '~/utils/refreshActions'
 import { ledLengthFromAttributes } from '~/utils/stripLayout'
 
 /** Upper bound of list pages fetched for the palette (× {@link PIECES_PAGE_SIZE} pieces). */
@@ -324,6 +325,29 @@ export const useCatalogStore = defineStore('catalog', () => {
     await Promise.all(piece.pieceTypes.map(t => loadActionsForType(t.id)))
   }
 
+  /**
+   * Actions of the types of these pieces read again from Stocka, so a show built right after carries
+   * the static values as they are now (the seconds of a `double_pulse`…) and not the ones this
+   * session loaded when it opened. Without a connection it only loads what is missing from the local
+   * copy; a type whose request fails keeps what it had, and it never waits more than a few seconds.
+   */
+  async function refreshActionsForPieces(list: (PieceListItemDto | undefined)[]): Promise<void> {
+    const typeIds = [...new Set(list.flatMap(p => p?.pieceTypes.map(t => t.id) ?? []))]
+    const slug = orgSlug.value
+    if (slug && useConnectivityStore().online) {
+      await refreshActionLists(
+        typeIds,
+        typeId => useCachedApi().get<PieceTypeActionResponseDto[]>(`/organizations/${slug}/piece-types/${typeId}/actions`),
+        (typeId, actions) => {
+          // An answer for an organization that is no longer the open one is dropped.
+          if (orgSlug.value === slug) actionsByType.value = { ...actionsByType.value, [typeId]: actions }
+        }
+      )
+    }
+    // Whatever is still missing (offline, failed or timed out): the usual lazy load.
+    await Promise.all(typeIds.map(id => loadActionsForType(id)))
+  }
+
   function pieceDetailById(id: number): PieceResponseDto | undefined {
     return pieceDetails.value[id]
   }
@@ -400,6 +424,7 @@ export const useCatalogStore = defineStore('catalog', () => {
     loadActionsForType,
     actionsForPiece,
     ensureActionsForPiece,
+    refreshActionsForPieces,
     pieceDetailById,
     ensurePieceDetail,
     ledLengthOf,
